@@ -68,3 +68,31 @@ def test_source_manifest_tampering_is_detected(catalog, tmp_path):
     assert dataset_audit(catalog, dataset, True)["valid"]
     (catalog.root / "datasets" / dataset / "manifest.json").write_text("{}")
     assert not dataset_audit(catalog, dataset, True)["valid"]
+
+
+@pytest.mark.parametrize(
+    ("dimension", "search", "expected"),
+    [
+        ("question", "%", "quiz%set"),
+        ("skill", "_", "tag_set"),
+        ("learner", "\\", "user\\set"),
+        ("question", "iz%", "quiz%set"),
+    ],
+)
+def test_group_search_matches_literal_substrings(catalog, tmp_path, dimension, search, expected):
+    dataset = imported(
+        catalog,
+        tmp_path,
+        [
+            event(0, learner="user\\set", question="quiz%set", skills=["tag_set"]),
+            event(1, learner="userset", question="quizXset", skills=["tagXset"]),
+        ],
+    )
+    analytics = Analytics(catalog, dataset)
+    matched = analytics.groups(dimension, search=search, limit=1)
+    assert matched["total"] == 1
+    assert [row["id"] for row in matched["rows"]] == [expected]
+    next_page = analytics.groups(dimension, search=search, limit=1, offset=1)
+    assert next_page["total"] == 1
+    assert next_page["rows"] == []
+    assert analytics.groups(dimension, search="")["total"] == 2
