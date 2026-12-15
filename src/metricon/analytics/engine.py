@@ -121,8 +121,8 @@ class Analytics:
         source = (
             "(SELECT *,unnest(skills) AS skill FROM events)" if dimension == "skill" else "events"
         )
-        filters = [f"{column} LIKE ?"]
-        params: list[Any] = [f"%{search}%"]
+        filters = [f"contains({column}, ?)"]
+        params: list[Any] = [search]
         if learner_id:
             filters.append("learner_id=?")
             params.append(learner_id)
