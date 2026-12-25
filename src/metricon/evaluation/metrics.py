@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from numbers import Integral
 from typing import Any
 
 import numpy as np
@@ -97,7 +98,8 @@ def cluster_intervals(
     outcomes, predictions = inputs(y, p)
     if len(learners) != len(outcomes):
         raise ValueError("Cluster labels must align with predictions")
-    if not 20 <= repetitions <= 5000 or not 0 < confidence < 1:
+    if (isinstance(repetitions, bool) or not isinstance(repetitions, Integral)
+            or not 20 <= repetitions <= 5000 or not 0 < confidence < 1):
         raise ValueError("Invalid bootstrap configuration")
     clusters, inverse = np.unique(learners, return_inverse=True)
     if len(clusters) < 2:
@@ -160,6 +162,9 @@ def cluster_intervals(
 def paired_comparison(
     y: Any, a: Any, b: Any, learners: list[str], repetitions: int = 200, seed: int = 0
 ) -> dict[str, Any]:
+    if (isinstance(repetitions, bool) or not isinstance(repetitions, Integral)
+            or not 20 <= repetitions <= 5000):
+        raise ValueError("Invalid bootstrap configuration")
     outcomes, pa = inputs(y, a)
     _, pb = inputs(y, b)
     if len(learners) != len(outcomes):
