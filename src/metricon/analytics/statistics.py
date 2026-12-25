@@ -22,7 +22,7 @@ def wilson(successes: int, observations: int, confidence: float = 0.95) -> dict[
             "method": "Wilson",
             "confidence": confidence,
         }
-    z = float(norm.ppf((1 + confidence) / 2))
+    z = float(norm.isf((1 - confidence) / 2))
     p = successes / observations
     denominator = 1 + z * z / observations
     center = (p + z * z / (2 * observations)) / denominator
@@ -49,8 +49,11 @@ def beta_summary(
         observations < successes
         or successes < 0
         or observations < 0
+        or not math.isfinite(alpha)
+        or not math.isfinite(beta_prior)
         or alpha <= 0
         or beta_prior <= 0
+        or not 0 < confidence < 1
     ):
         raise ValueError("Invalid Beta posterior inputs")
     a = alpha + successes
@@ -85,6 +88,8 @@ def quantile_summary(values: list[float] | np.ndarray) -> dict[str, Any]:
 
 
 def midrank_percentile(value: float, peers: np.ndarray) -> float | None:
+    if not math.isfinite(value):
+        return None
     array = np.asarray(peers, dtype=float)
     array = array[np.isfinite(array)]
     if not len(array):
