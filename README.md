@@ -26,6 +26,14 @@ make dev
 
 The development workbench runs at [port 5173](http://127.0.0.1:5173) with an API proxy to 8000. Stop an existing production server before starting `make dev`. The runner propagates startup failures and stops its own child process groups.
 
+## Hosted preview
+
+The hosted Vercel build uses an explicit Vite hosted-preview mode and publishes
+`web/dist` as a read-only documentation and workbench screenshot page. It does
+not run the local FastAPI service, accept imports or contact a laboratory API.
+The ordinary wheel, development and production local builds are unchanged.
+CI builds and verifies both the actual local workbench and the hosted page.
+
 ## Follow the evidence
 
 The workbench has import/quality inspection, dataset and learner filtering, question/skill tables, uncertainty and sequence views, real cohort eligibility, experiment comparison, calibration, model replay, lineage, planning, simulation and persistent task inspection. Model-derived views identify their dataset and run. Tables are paginated and virtualized with a complete accessible page alternative; charts retain eligible denominators and uncertainty.
