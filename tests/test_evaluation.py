@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from metricon.evaluation.calibration import PlattCalibrator
-from metricon.evaluation.metrics import cluster_intervals, metric_summary, paired_comparison
+from metricon.evaluation.metrics import binary_rank_support, cluster_intervals, metric_summary, paired_comparison
 from metricon.evaluation.splits import forward_split, learner_split, rolling_splits, audit_split
 from metricon.evaluation.experiment import ExperimentConfig, run_experiment
 from metricon.ingest.demo import demo_workspace
@@ -31,6 +31,24 @@ def test_metrics_unknown_and_extreme():
     assert result["calibration"]["bins"][3]["observed"]["estimate"] is None
     with pytest.raises(ValueError):
         metric_summary([0, 1], [np.nan, 0.2])
+
+
+def test_raw_rank_support_not_collapsed_by_log_loss_clipping():
+    labels = [0, 1, 0, 1]
+    scores = [0.0, 5e-10, 0.0, 5e-10]
+    support = binary_rank_support(labels, scores)
+    assert support == {"pairs": 4, "wins": 4, "ties": 0, "losses": 0, "auroc": 1.0}
+    assert metric_summary(labels, scores)["auroc"] == 1.0
+    interval = cluster_intervals(labels, scores, ["a", "a", "b", "b"], 20)
+    assert interval["auroc_interval"]["lower"] == interval["auroc_interval"]["upper"] == 1.0
+
+
+def test_rank_support_counts_ties_and_undefined_classes():
+    assert binary_rank_support([0, 1, 0, 1], [0.2, 0.2, 0.8, 0.9]) == {
+        "pairs": 4, "wins": 2, "ties": 1, "losses": 1, "auroc": 0.625
+    }
+    assert binary_rank_support([1, 1], [0.3, 0.4])["auroc"] is None
+    assert binary_rank_support([], [])["pairs"] == 0
 
 
 def test_cluster_bootstrap_preserves_clusters_and_pairing():
