@@ -19,6 +19,10 @@ class PlattCalibrator:
     def fit(self, y: Any, p: Any) -> PlattCalibrator:
         outcomes, predictions = inputs(y, p)
         if len(outcomes) < 30 or len(np.unique(outcomes)) < 2:
+            # Unsupported refits must not keep a previous fitted transform
+            # while reporting an unfitted identity fallback.
+            self.slope = 1.0
+            self.intercept = 0.0
             self.diagnostics = {
                 "fitted": False,
                 "n": len(outcomes),

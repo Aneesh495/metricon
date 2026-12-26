@@ -50,6 +50,21 @@ def test_calibration_requires_validation_support():
     np.testing.assert_allclose(calibrator.predict([0.2, 0.8]), [0.2, 0.8])
 
 
+def test_unsupported_calibrator_refit_restores_identity():
+    calibrator = PlattCalibrator().fit([0] * 20 + [1] * 20, [0.4] * 20 + [0.6] * 20)
+    assert calibrator.diagnostics["fitted"]
+    assert not np.allclose(calibrator.predict([0.2, 0.8]), [0.2, 0.8])
+    for labels, predictions in [([1, 0], [0.9, 0.2]), ([1] * 40, [0.7] * 40)]:
+        calibrator.fit(labels, predictions)
+        assert not calibrator.diagnostics["fitted"]
+        assert calibrator.slope == 1.0
+        assert calibrator.intercept == 0.0
+        np.testing.assert_allclose(calibrator.predict([0.2, 0.8]), [0.2, 0.8])
+        restored = PlattCalibrator.restore(calibrator.parameters())
+        np.testing.assert_allclose(restored.predict([0.2, 0.8]), [0.2, 0.8])
+        calibrator.fit([0] * 20 + [1] * 20, [0.4] * 20 + [0.6] * 20)
+
+
 def test_reusable_pipeline_hashes_every_artifact(catalog):
     demo = demo_workspace(catalog, learners=5, attempts=30)
     dataset = demo["workspace"]["dataset_id"]
