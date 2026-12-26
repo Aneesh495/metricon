@@ -22,6 +22,26 @@ def inputs(y: Any, p: Any) -> tuple[np.ndarray, np.ndarray]:
     return outcomes.astype(np.int8), probabilities(predictions)
 
 
+def binary_rank_support(y: Any, p: Any) -> dict[str, Any]:
+    """Exact empirical pair counts on original validated scores, without clipping.
+
+    Logarithmic losses need protected endpoints; rank comparisons do not.
+    Clipping can create artificial ties. Single-class support has no AUC.
+    """
+    outcomes, _ = inputs(y, p)
+    raw = np.asarray(p, dtype=float)
+    positive = raw[outcomes == 1]
+    negative = np.sort(raw[outcomes == 0])
+    lower = np.searchsorted(negative, positive, side="left")
+    upper = np.searchsorted(negative, positive, side="right")
+    wins = int(lower.sum())
+    ties = int((upper - lower).sum())
+    pairs = int(len(positive)) * int(len(negative))
+    return {"pairs": pairs, "wins": wins, "ties": ties,
+            "losses": pairs - wins - ties,
+            "auroc": (2 * wins + ties) / (2 * pairs) if pairs else None}
+
+
 def calibration_curve(y: np.ndarray, p: np.ndarray, bins: int = 10) -> dict[str, Any]:
     y, p = inputs(y, p)
     if not 2 <= bins <= 100:
@@ -72,7 +92,7 @@ def metric_summary(y: Any, p: Any, bins: int = 10) -> dict[str, Any]:
         }
     losses = -(outcomes * np.log(predictions) + (1 - outcomes) * np.log1p(-predictions))
     correct = int(np.sum((predictions >= 0.5) == outcomes))
-    auroc = float(roc_auc_score(outcomes, predictions)) if len(np.unique(outcomes)) == 2 else None
+    auroc = binary_rank_support(outcomes, p)["auroc"]
     return {
         "n": n,
         "positives": int(outcomes.sum()),
@@ -96,6 +116,7 @@ def cluster_intervals(
     confidence: float = 0.95,
 ) -> dict[str, Any]:
     outcomes, predictions = inputs(y, p)
+    raw_scores = np.asarray(p, dtype=float)
     if len(learners) != len(outcomes):
         raise ValueError("Cluster labels must align with predictions")
     if (isinstance(repetitions, bool) or not isinstance(repetitions, Integral)
@@ -131,7 +152,7 @@ def cluster_intervals(
         row_weights = weights[inverse]
         if np.sum(row_weights[outcomes == 0]) and np.sum(row_weights[outcomes == 1]):
             auc_samples.append(
-                float(roc_auc_score(outcomes, predictions, sample_weight=row_weights))
+                float(roc_auc_score(outcomes, raw_scores, sample_weight=row_weights))
             )
     tail = (1 - confidence) / 2
     intervals = {
