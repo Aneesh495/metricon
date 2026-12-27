@@ -81,8 +81,11 @@ def quantile_summary(values: list[float] | np.ndarray) -> dict[str, Any]:
         return {"n": 0, "median": None, "q25": None, "q75": None, "p90": None, "mean": None}
     # A finite mean or interpolated quantile need not have representable
     # intermediate sums or differences. Use exact represented operands
-    # only when either operation could overflow.
-    if float(np.max(np.abs(array))) > sys.float_info.max / max(2, len(array)):
+    # when either operation could overflow or intermediate subnormal
+    # interpolation would round away an integer unit.
+    magnitudes = np.abs(array)
+    if (float(np.max(magnitudes)) > sys.float_info.max / max(2, len(array))
+            or np.any((magnitudes > 0) & (magnitudes < sys.float_info.min))):
         ordered = sorted(Fraction.from_float(float(x)) for x in array)
         def linear_quantile(p: Fraction) -> float:
             index = p * (len(ordered) - 1)
@@ -104,7 +107,7 @@ def quantile_summary(values: list[float] | np.ndarray) -> dict[str, Any]:
         "q25": float(np.quantile(array, 0.25)),
         "q75": float(np.quantile(array, 0.75)),
         "p90": float(np.quantile(array, 0.9)),
-        "mean": float(array.mean()),
+        "mean": math.fsum(float(x) for x in array) / len(array),
     }
 
 
