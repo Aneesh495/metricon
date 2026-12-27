@@ -1,7 +1,9 @@
 import math
+import sys
+from fractions import Fraction
 import unittest
 import numpy as np
-from metricon.analytics.statistics import beta_summary, midrank_percentile, wilson
+from metricon.analytics.statistics import beta_summary, midrank_percentile, quantile_summary, wilson
 
 
 class StatisticalInputTests(unittest.TestCase):
@@ -29,3 +31,22 @@ class StatisticalInputTests(unittest.TestCase):
         for value in [np.nan, np.inf, -np.inf]:
             self.assertIsNone(midrank_percentile(value, peers))
         self.assertEqual(midrank_percentile(2, peers), 50)
+
+    def test_finite_extreme_quantiles_and_mean_round_after_interpolation(self):
+        maximum = sys.float_info.max
+        # Independent exact interpolation for small synthetic populations.
+        for samples in ([maximum, maximum], [-maximum, maximum],
+                        [-maximum, 0., maximum], [maximum, -maximum, 3.],
+                        [maximum, maximum, -maximum, float("nan")]):
+            values = sorted(Fraction.from_float(x) for x in samples if math.isfinite(x))
+            result = quantile_summary(samples)
+            self.assertEqual(result["n"], len(values))
+            self.assertEqual(result["mean"], float(sum(values) / len(values)))
+            for key, p in [("median", Fraction(1, 2)), ("q25", Fraction(1, 4)),
+                           ("q75", Fraction(3, 4)), ("p90", Fraction(9, 10))]:
+                index = p * (len(values) - 1)
+                i = index.numerator // index.denominator
+                expected = values[i] + (values[min(i + 1, len(values) - 1)] - values[i]) * (index - i)
+                self.assertEqual(result[key], float(expected), (samples, key))
+        self.assertEqual(quantile_summary([0., 1., 2.])["mean"], 1.)
+        self.assertEqual(quantile_summary([])["mean"], None)

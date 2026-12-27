@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import math
+import sys
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -77,6 +79,25 @@ def quantile_summary(values: list[float] | np.ndarray) -> dict[str, Any]:
     array = array[np.isfinite(array)]
     if len(array) == 0:
         return {"n": 0, "median": None, "q25": None, "q75": None, "p90": None, "mean": None}
+    # A finite mean or interpolated quantile need not have representable
+    # intermediate sums or differences. Use exact represented operands
+    # only when either operation could overflow.
+    if float(np.max(np.abs(array))) > sys.float_info.max / max(2, len(array)):
+        ordered = sorted(Fraction.from_float(float(x)) for x in array)
+        def linear_quantile(p: Fraction) -> float:
+            index = p * (len(ordered) - 1)
+            lo, remainder = divmod(index.numerator, index.denominator)
+            weight = Fraction(remainder, index.denominator)
+            hi = min(lo + 1, len(ordered) - 1)
+            return float(ordered[lo] * (1 - weight) + ordered[hi] * weight)
+        return {
+            "n": len(ordered),
+            "median": linear_quantile(Fraction(1, 2)),
+            "q25": linear_quantile(Fraction(1, 4)),
+            "q75": linear_quantile(Fraction(3, 4)),
+            "p90": linear_quantile(Fraction(9, 10)),
+            "mean": float(sum(ordered, Fraction(0)) / len(ordered)),
+        }
     return {
         "n": len(array),
         "median": float(np.median(array)),
