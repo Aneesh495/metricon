@@ -23,6 +23,12 @@ def stop(signum=None, frame=None):
 
 signal.signal(signal.SIGINT, stop)
 signal.signal(signal.SIGTERM, stop)
+if len(sys.argv) == 2 and sys.argv[1] in ("-h", "--help"):
+    print("Usage: dev.py")
+    raise SystemExit(0)
+if len(sys.argv) != 1:
+    print("Usage: dev.py", file=sys.stderr)
+    raise SystemExit(2)
 try:
     processes.append(
         subprocess.Popen(
