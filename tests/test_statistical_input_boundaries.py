@@ -50,3 +50,16 @@ class StatisticalInputTests(unittest.TestCase):
                 self.assertEqual(result[key], float(expected), (samples, key))
         self.assertEqual(quantile_summary([0., 1., 2.])["mean"], 1.)
         self.assertEqual(quantile_summary([])["mean"], None)
+
+
+    def test_subnormal_quantiles_and_cancelling_mean(self):
+        unit = math.ulp(0.0)
+        for a in range(-8, 9):
+            for b in range(a, 9):
+                result = quantile_summary([a * unit, b * unit])
+                for key, p in [("median", Fraction(1, 2)), ("q25", Fraction(1, 4)),
+                               ("q75", Fraction(3, 4)), ("p90", Fraction(9, 10))]:
+                    exact = (a * (1 - p) + b * p) * Fraction.from_float(unit)
+                    self.assertEqual(result[key], float(exact), (a, b, key))
+        self.assertEqual(quantile_summary([1e16, 1.0, -1e16])["mean"], 1.0 / 3.0)
+        self.assertEqual(quantile_summary([-1e16, -1.0, 1e16])["mean"], -1.0 / 3.0)
