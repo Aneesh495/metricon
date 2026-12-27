@@ -43,7 +43,10 @@ def binary_rank_support(y: Any, p: Any) -> dict[str, Any]:
 
 
 def calibration_curve(y: np.ndarray, p: np.ndarray, bins: int = 10) -> dict[str, Any]:
-    y, p = inputs(y, p)
+    y, _ = inputs(y, p)
+    # Endpoint clipping is for logarithmic losses only. Calibration bins
+    # and observed-minus-predicted gaps use the original forecast values.
+    p = np.asarray(p, dtype=float)
     if not 2 <= bins <= 100:
         raise ValueError("Calibration bins must be 2..100")
     index = np.minimum((p * bins).astype(int), bins - 1)
@@ -78,6 +81,7 @@ def calibration_curve(y: np.ndarray, p: np.ndarray, bins: int = 10) -> dict[str,
 
 def metric_summary(y: Any, p: Any, bins: int = 10) -> dict[str, Any]:
     outcomes, predictions = inputs(y, p)
+    raw_scores = np.asarray(p, dtype=float)
     n = len(outcomes)
     if n == 0:
         return {
@@ -88,7 +92,7 @@ def metric_summary(y: Any, p: Any, bins: int = 10) -> dict[str, Any]:
             "brier": None,
             "auroc": None,
             "accuracy": wilson(0, 0),
-            "calibration": calibration_curve(outcomes, predictions, bins),
+            "calibration": calibration_curve(outcomes, raw_scores, bins),
         }
     losses = -(outcomes * np.log(predictions) + (1 - outcomes) * np.log1p(-predictions))
     correct = int(np.sum((predictions >= 0.5) == outcomes))
@@ -98,12 +102,12 @@ def metric_summary(y: Any, p: Any, bins: int = 10) -> dict[str, Any]:
         "positives": int(outcomes.sum()),
         "class_balance": float(outcomes.mean()),
         "log_loss": float(losses.mean()),
-        "brier": float(np.mean((predictions - outcomes) ** 2)),
+        "brier": float(np.mean((raw_scores - outcomes) ** 2)),
         "auroc": auroc,
         "auroc_eligible": auroc is not None,
         "accuracy": wilson(correct, n),
         "threshold": 0.5,
-        "calibration": calibration_curve(outcomes, predictions, bins),
+        "calibration": calibration_curve(outcomes, raw_scores, bins),
     }
 
 
@@ -132,7 +136,7 @@ def cluster_intervals(
     loss = -(outcomes * np.log(predictions) + (1 - outcomes) * np.log1p(-predictions))
     values = {
         "log_loss": loss,
-        "brier": (predictions - outcomes) ** 2,
+        "brier": (raw_scores - outcomes) ** 2,
         "accuracy": ((predictions >= 0.5) == outcomes).astype(float),
     }
     totals = {
