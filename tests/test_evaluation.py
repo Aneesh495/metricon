@@ -171,3 +171,44 @@ def test_saved_comparisons_preserve_source_qualified_learner_clusters(catalog, t
     assert comparison["paired"]["clusters"] == 2
     assert comparison["paired"]["lower"] == comparison["paired"]["upper"] == 0
     assert comparison["left"]["intervals"]["clusters"] == 2
+
+
+def test_valid_high_train_fractions_keep_all_three_partitions():
+    # Each learner has five chronological whole sessions. Exercise both
+    # policies on the same synthetic population without real student data.
+    rows = [
+        {
+            "identity": f"{learner}:{session}:{attempt}",
+            "event_id": f"{learner}:{session}:{attempt}",
+            "source_namespace": "synthetic",
+            "learner_id": f"L{learner}",
+            "question_id": "Q",
+            "order_scope": "learner",
+            "session_id": f"S{session}",
+            "source_sequence": session * 2 + attempt,
+        }
+        for learner in range(5)
+        for session in range(5)
+        for attempt in range(2)
+    ]
+    for train, validation in [(0.85, 0.1), (0.98, 0.01), (0.01, 0.01), (0.6, 0.2)]:
+        forward = forward_split(rows, train, validation)
+        learners = learner_split(rows, train, validation, seed=73)
+        for manifest in [forward, learners]:
+            audit = audit_split(rows, manifest)
+            assert audit["valid"]
+            assert all(audit["counts"][part] > 0 for part in ("train", "validation", "test"))
+        for learner in range(5):
+            per_session = [
+                {forward.assignments[f"{learner}:{session}:{attempt}"] for attempt in range(2)}
+                for session in range(5)
+            ]
+            assert all(len(partitions) == 1 for partitions in per_session)
+            assert {next(iter(parts)) for parts in per_session} == {"train", "validation", "test"}
+        for learner in range(5):
+            partitions = {
+                learners.assignments[f"{learner}:{session}:{attempt}"]
+                for session in range(5)
+                for attempt in range(2)
+            }
+            assert len(partitions) == 1

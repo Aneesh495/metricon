@@ -58,7 +58,7 @@ def forward_split(
                     assignments[row["identity"]] = "excluded"
                     excluded += 1
             continue
-        train_end = max(1, int(len(values) * train))
+        train_end = min(len(values) - 2, max(1, int(len(values) * train)))
         validation_end = max(train_end + 1, int(len(values) * (train + validation)))
         validation_end = min(validation_end, len(values) - 1)
         for index, unit in enumerate(values):
@@ -92,7 +92,7 @@ def learner_split(
         raise ValueError("Learner-held-out evaluation requires at least five learners")
     rng = np.random.default_rng(seed)
     order = rng.permutation(len(learners))
-    train_end = max(1, int(len(learners) * train))
+    train_end = min(len(learners) - 2, max(1, int(len(learners) * train)))
     validation_end = min(
         len(learners) - 1, max(train_end + 1, int(len(learners) * (train + validation)))
     )
