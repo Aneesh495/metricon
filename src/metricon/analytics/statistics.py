@@ -59,12 +59,14 @@ def beta_summary(
     ):
         raise ValueError("Invalid Beta posterior inputs")
     a = alpha + successes
-    b = beta_prior + observations - successes
+    # Subtract integer counts first: adding and then cancelling the
+    # success count can round a small positive prior down to zero.
+    b = beta_prior + (observations - successes)
     tail = (1 - confidence) / 2
     return {
         "mean": a / (a + b),
         "lower": float(beta.ppf(tail, a, b)),
-        "upper": float(beta.ppf(1 - tail, a, b)),
+        "upper": float(beta.isf(tail, a, b)),
         "alpha": a,
         "beta": b,
         "n": observations,

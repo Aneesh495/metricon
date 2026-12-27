@@ -26,6 +26,21 @@ class StatisticalInputTests(unittest.TestCase):
         report = beta_summary(1, 2)
         self.assertAlmostEqual(report["mean"], .5)
 
+    def test_beta_preserves_positive_prior_after_count_cancellation(self):
+        prior = 2.0 ** -54
+        for count in (1, 17, 100):
+            with self.subTest(count=count):
+                report = beta_summary(count, count, beta_prior=prior)
+                self.assertEqual(report["beta"], prior)
+                self.assertTrue(math.isfinite(report["lower"]))
+                self.assertTrue(math.isfinite(report["upper"]))
+                self.assertLessEqual(report["lower"], report["upper"])
+        report = beta_summary(1, 2, confidence=math.nextafter(1.0, 0.0))
+        self.assertGreater(report["lower"], 0.0)
+        self.assertLess(report["upper"], 1.0)
+        self.assertAlmostEqual(report["lower"], 1.0 - report["upper"], places=14)
+        self.assertEqual(beta_summary(1, 2)["beta"], 2)
+
     def test_unknown_target_has_no_percentile(self):
         peers = np.array([1., 2., 3., np.nan])
         for value in [np.nan, np.inf, -np.inf]:
