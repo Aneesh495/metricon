@@ -51,7 +51,11 @@ def calibration_curve(y: np.ndarray, p: np.ndarray, bins: int = 10) -> dict[str,
             or not 2 <= bins <= 100):
         raise ValueError("Calibration bins must be integer 2..100")
     bins = int(bins)
-    index = np.minimum((p * bins).astype(int), bins - 1)
+    # Compare directly against the reported boundaries. Multiplication by
+    # the bin count can round the predecessor of a boundary up to an integer.
+    # Internal left edges are inclusive; the last bucket also contains one.
+    edges = np.asarray([k / bins for k in range(1, bins)], dtype=float)
+    index = np.searchsorted(edges, p, side="right")
     rows = []
     error = 0.0
     for bucket in range(bins):
