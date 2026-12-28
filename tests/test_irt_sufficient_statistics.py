@@ -19,7 +19,7 @@ def test_irt_static_fit_compresses_repeated_pairs_without_losing_information(row
     qi = {key: i for i, key in enumerate(items)}
     expanded = [(li[IRT.learner_key(row)], qi[IRT.item_key(row)], int(row["correct"]))
                 for row in rows]
-    pair_count = len({(l, q) for l, q, _ in expanded})
+    pair_count = len({(learner, q) for learner, q, _ in expanded})
     assert len(expanded) == 750 and pair_count == 100
 
     sizes = []
@@ -36,8 +36,8 @@ def test_irt_static_fit_compresses_repeated_pairs_without_losing_information(row
         log_discrimination = values[n+m:] if parameters == 2 else np.zeros(m)
         discrimination = np.exp(log_discrimination)
         losses = []
-        for l, q, outcome in expanded:
-            z = float(discrimination[q] * (theta[l] - difficulty[q]))
+        for learner, q, outcome in expanded:
+            z = float(discrimination[q] * (theta[learner] - difficulty[q]))
             signed = -z if outcome else z
             losses.append(max(signed, 0.) + math.log1p(math.exp(-abs(signed))))
         regularization = .5 * (float(theta @ theta) + float(difficulty @ difficulty))
@@ -66,12 +66,12 @@ def test_irt_static_fit_compresses_repeated_pairs_without_losing_information(row
     expected_learners = dict.fromkeys(learners, 1.)
     counts = dict.fromkeys(items, 0)
     for row in rows:
-        l, q = IRT.learner_key(row), IRT.item_key(row)
+        learner, q = IRT.learner_key(row), IRT.item_key(row)
         item = model.items[q]
-        probability = expit(item["discrimination"] * (model.abilities[l] - item["difficulty"]))
+        probability = expit(item["discrimination"] * (model.abilities[learner] - item["difficulty"]))
         information = item["discrimination"] ** 2 * probability * (1 - probability)
         expected_items[q] += information
-        expected_learners[l] += information
+        expected_learners[learner] += information
         counts[q] += 1
     for key in items:
         assert model.items[key]["n"] == counts[key]
