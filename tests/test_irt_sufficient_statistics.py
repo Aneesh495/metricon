@@ -1,0 +1,83 @@
+"""Compare the live static IRT fit with independent expanded observations."""
+import math
+
+import numpy as np
+import pytest
+from scipy.optimize import minimize
+from scipy.special import expit
+
+from metricon.models.irt import IRT
+
+
+@pytest.mark.parametrize("parameters", [1, 2])
+def test_irt_static_fit_compresses_repeated_pairs_without_losing_information(rows, monkeypatch, parameters):
+    import metricon.models.irt as module
+
+    learners = sorted({IRT.learner_key(row) for row in rows})
+    items = sorted({IRT.item_key(row) for row in rows})
+    li = {key: i for i, key in enumerate(learners)}
+    qi = {key: i for i, key in enumerate(items)}
+    expanded = [(li[IRT.learner_key(row)], qi[IRT.item_key(row)], int(row["correct"]))
+                for row in rows]
+    pair_count = len({(l, q) for l, q, _ in expanded})
+    assert len(expanded) == 750 and pair_count == 100
+
+    sizes = []
+    def observe_expit(z):
+        sizes.append(np.size(z))
+        return expit(z)
+    monkeypatch.setattr(module, "expit", observe_expit)
+
+    def literal_loss(values):
+        n, m = len(learners), len(items)
+        center = values[:n] - np.mean(values[:n])
+        theta = center / np.sqrt(np.mean(center ** 2) + 1e-8) if parameters == 2 else center
+        difficulty = values[n:n+m]
+        log_discrimination = values[n+m:] if parameters == 2 else np.zeros(m)
+        discrimination = np.exp(log_discrimination)
+        losses = []
+        for l, q, outcome in expanded:
+            z = float(discrimination[q] * (theta[l] - difficulty[q]))
+            signed = -z if outcome else z
+            losses.append(max(signed, 0.) + math.log1p(math.exp(-abs(signed))))
+        regularization = .5 * (float(theta @ theta) + float(difficulty @ difficulty))
+        if parameters == 2:
+            regularization += float(log_discrimination @ log_discrimination)
+        return math.fsum(losses) + regularization
+
+    def inspect_objective(objective, initial, **kwargs):
+        n, m = len(learners), len(items)
+        values = np.r_[np.linspace(-1.1, 1.1, n), np.linspace(-.8, .7, m),
+                       np.linspace(-.3, .4, m) if parameters == 2 else []]
+        loss, gradient = objective(values)
+        assert loss == pytest.approx(literal_loss(values), rel=1e-12)
+        numerical = []
+        for index in range(len(values)):
+            delta = np.zeros(len(values))
+            delta[index] = 1e-5
+            numerical.append((literal_loss(values + delta) - literal_loss(values - delta)) / 2e-5)
+        np.testing.assert_allclose(gradient, numerical, rtol=1e-5, atol=1e-6)
+        return minimize(objective, initial, **kwargs)
+    monkeypatch.setattr(module, "minimize", inspect_objective)
+
+    model = IRT(parameters, minimum_item_responses=5, max_iterations=50).fit(rows)
+    assert model.diagnostics["eligible_rows"] == len(expanded)
+    expected_items = dict.fromkeys(items, 0.)
+    expected_learners = dict.fromkeys(learners, 1.)
+    counts = dict.fromkeys(items, 0)
+    for row in rows:
+        l, q = IRT.learner_key(row), IRT.item_key(row)
+        item = model.items[q]
+        probability = expit(item["discrimination"] * (model.abilities[l] - item["difficulty"]))
+        information = item["discrimination"] ** 2 * probability * (1 - probability)
+        expected_items[q] += information
+        expected_learners[l] += information
+        counts[q] += 1
+    for key in items:
+        assert model.items[key]["n"] == counts[key]
+        assert model.items[key]["information"] == pytest.approx(expected_items[key], rel=1e-12)
+    for key in learners:
+        assert model.ability_precision[key] == pytest.approx(expected_learners[key], rel=1e-12)
+    print(f"IRT-{parameters}PL expanded_rows={len(expanded)} unique_pairs={pair_count} "
+          f"largest_sigmoid_vector={max(sizes)}")
+    assert max(sizes) == pair_count, "static optimizer should evaluate each unique pair once"
