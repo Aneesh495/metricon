@@ -111,6 +111,30 @@ def metric_summary(y: Any, p: Any, bins: int = 10) -> dict[str, Any]:
     }
 
 
+def _weighted_auc_rank_plan(outcomes: np.ndarray, scores: np.ndarray):
+    _, groups = np.unique(scores, return_inverse=True)
+    positive = outcomes == 1
+    return positive, groups[positive], groups[~positive], int(groups.max()) + 1 if groups.size else 0
+
+
+def _weighted_auc_from_plan(outcomes, scores, row_weights, plan):
+    positive, pos_groups, neg_groups, size = plan
+    # Keep integer weighted pair counts exact within the signed 64-bit bound.
+    # Fall back to the original implementation outside the proved range.
+    if int(row_weights.max(initial=0)) * len(row_weights) > 2**31:
+        if not row_weights[positive].sum() or not row_weights[~positive].sum():
+            return None
+        return float(roc_auc_score(outcomes, scores, sample_weight=row_weights))
+    pos = np.bincount(pos_groups, weights=row_weights[positive], minlength=size).astype(np.int64)
+    neg = np.bincount(neg_groups, weights=row_weights[~positive], minlength=size).astype(np.int64)
+    pairs = int(pos.sum()) * int(neg.sum())
+    if not pairs:
+        return None
+    wins = int(pos @ (np.cumsum(neg) - neg))
+    ties = int(pos @ neg)
+    return (2 * wins + ties) / (2 * pairs)
+
+
 def cluster_intervals(
     y: Any,
     p: Any,
@@ -147,6 +171,7 @@ def cluster_intervals(
     rng = np.random.default_rng(seed)
     samples: dict[str, list[float]] = {key: [] for key in totals}
     auc_samples = []
+    rank_plan = _weighted_auc_rank_plan(outcomes, raw_scores)
     for _ in range(repetitions):
         chosen = rng.integers(0, len(clusters), len(clusters))
         weights = np.bincount(chosen, minlength=len(clusters))
@@ -154,10 +179,9 @@ def cluster_intervals(
         for key, total in totals.items():
             samples[key].append(float(weights @ total / denominator))
         row_weights = weights[inverse]
-        if np.sum(row_weights[outcomes == 0]) and np.sum(row_weights[outcomes == 1]):
-            auc_samples.append(
-                float(roc_auc_score(outcomes, raw_scores, sample_weight=row_weights))
-            )
+        auc = _weighted_auc_from_plan(outcomes, raw_scores, row_weights, rank_plan)
+        if auc is not None:
+            auc_samples.append(auc)
     tail = (1 - confidence) / 2
     intervals = {
         key: {
