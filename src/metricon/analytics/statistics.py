@@ -103,12 +103,16 @@ def quantile_summary(values: list[float] | np.ndarray) -> dict[str, Any]:
             "p90": linear_quantile(Fraction(9, 10)),
             "mean": float(sum(ordered, Fraction(0)) / len(ordered)),
         }
+    # A single multi-kth partition serves all three linear order statistics.
+    # Keep the median reduction separate: its even midpoint arithmetic is
+    # deliberately the existing NumPy median, not the quantile lerp.
+    q25, q75, p90 = np.quantile(array, [0.25, 0.75, 0.9])
     return {
         "n": len(array),
         "median": float(np.median(array)),
-        "q25": float(np.quantile(array, 0.25)),
-        "q75": float(np.quantile(array, 0.75)),
-        "p90": float(np.quantile(array, 0.9)),
+        "q25": float(q25),
+        "q75": float(q75),
+        "p90": float(p90),
         "mean": math.fsum(float(x) for x in array) / len(array),
     }
 
