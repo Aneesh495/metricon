@@ -44,19 +44,21 @@ def eligible_cohort(
     rows: list[dict[str, Any]], restrictions: CohortRestrictions
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     restrictions.validate()
-    current = list(rows)
+    # Identity is immutable within this call. Carry it alongside each row so
+    # iterative pruning and graph construction never reserialize the same key.
+    current = [(row, learner_identity(row), item_identity(row)) for row in rows]
     passes = []
     for index in range(restrictions.max_pruning_passes):
-        learner_counts = Counter(learner_identity(row) for row in current)
-        item_counts = Counter(item_identity(row) for row in current)
+        learner_counts = Counter(learner for _, learner, _ in current)
+        item_counts = Counter(item for _, _, item in current)
         learners = {
             key for key, n in learner_counts.items() if n >= restrictions.minimum_learner_responses
         }
         items = {key for key, n in item_counts.items() if n >= restrictions.minimum_item_responses}
         following = [
-            row
-            for row in current
-            if learner_identity(row) in learners and item_identity(row) in items
+            entry
+            for entry in current
+            if entry[1] in learners and entry[2] in items
         ]
         passes.append(
             {
@@ -73,41 +75,46 @@ def eligible_cohort(
         current = following
     else:
         raise ValueError("Cohort pruning failed to reach a fixed point within its bound")
-    learners = sorted({learner_identity(row) for row in current})
-    items = sorted({item_identity(row) for row in current})
+    learners = sorted({learner for _, learner, _ in current})
+    items = sorted({item for _, _, item in current})
     component_summary = []
     components = 0
     if current:
         learner_index = {key: index for index, key in enumerate(learners)}
         item_index = {key: index + len(learners) for index, key in enumerate(items)}
-        left = np.array([learner_index[learner_identity(row)] for row in current])
-        right = np.array([item_index[item_identity(row)] for row in current])
+        left = np.array([learner_index[learner] for _, learner, _ in current])
+        right = np.array([item_index[item] for _, _, item in current])
         matrix = coo_matrix(
             (np.ones(len(current)), (left, right)), shape=(len(learners) + len(items),) * 2
         )
         adjacency = (matrix + matrix.T).tocsr()
         components, labels = connected_components(adjacency, directed=False)
-        counts = Counter(int(labels[index]) for index in left)
+        # Count all label histograms in linear passes, not one full label
+        # scan per disconnected component. Keep duplicate response edges in
+        # the row histogram and distinct vertices in the other two.
+        row_counts = np.bincount(labels[left], minlength=components)
+        learner_counts = np.bincount(labels[: len(learners)], minlength=components)
+        item_counts = np.bincount(labels[len(learners) :], minlength=components)
         for component in range(components):
             component_summary.append(
                 {
                     "component": component,
-                    "rows": counts.get(component, 0),
-                    "learners": int(np.sum(labels[: len(learners)] == component)),
-                    "items": int(np.sum(labels[len(learners) :] == component)),
+                    "rows": int(row_counts[component]),
+                    "learners": int(learner_counts[component]),
+                    "items": int(item_counts[component]),
                 }
             )
         if restrictions.largest_connected_component and components > 1:
             chosen = max(component_summary, key=lambda value: (value["rows"], -value["component"]))[
                 "component"
             ]
-            current = [row for row, component in zip(current, labels[left]) if component == chosen]
-    eligible_learners = {learner_identity(row) for row in current}
-    eligible_items = {item_identity(row) for row in current}
+            current = [entry for entry, component in zip(current, labels[left]) if component == chosen]
+    eligible_learners = {learner for _, learner, _ in current}
+    eligible_items = {item for _, _, item in current}
     eligible = (
         len(eligible_learners) >= restrictions.minimum_learners
         and len(eligible_items) >= restrictions.minimum_items
-        and len({row["correct"] for row in current}) == 2
+        and len({row["correct"] for row, _, _ in current}) == 2
     )
     report = {
         "eligible": eligible,
@@ -122,4 +129,4 @@ def eligible_cohort(
         "restrictions": restrictions.__dict__,
         "interpretation": "Iterative response-count core and one connected learner/item graph. Different disconnected scales cannot be compared.",
     }
-    return current, report
+    return [row for row, _, _ in current], report
