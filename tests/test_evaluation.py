@@ -259,3 +259,73 @@ def test_paired_weighting_reversal_and_shared_draw_oracle():
     same = paired_comparison(y, a, a, groups, repetitions=20)["weighting_sensitivity"]
     assert same["strict_direction_reversal"] is False
     assert same["equal_cluster_interval"] == {"lower": 0.0, "upper": 0.0}
+
+
+def test_bootstrap_auc_precomputed_score_groups_match_literal_pairs_and_sklearn():
+    from metricon.evaluation.metrics import _weighted_auc_from_plan, _weighted_auc_rank_plan
+    from sklearn.metrics import roc_auc_score
+
+    rng = np.random.default_rng(72)
+    for n in range(3, 35):
+        for _ in range(10):
+            y = rng.integers(0, 2, n)
+            scores = rng.integers(0, 7, n) / 6
+            clusters = rng.integers(0, 5, n)
+            weights = rng.integers(0, 5, 5)[clusters]
+            plan = _weighted_auc_rank_plan(y, scores)
+            actual = _weighted_auc_from_plan(y, scores, weights, plan)
+            pairs, twice_wins = 0, 0
+            for i in np.flatnonzero(y == 1):
+                for j in np.flatnonzero(y == 0):
+                    mass = int(weights[i]) * int(weights[j])
+                    pairs += mass
+                    twice_wins += mass * (2 if scores[i] > scores[j] else int(scores[i] == scores[j]))
+            if pairs:
+                assert actual == twice_wins / (2 * pairs)
+                assert actual == pytest.approx(roc_auc_score(y, scores, sample_weight=weights), abs=1e-14)
+            else:
+                assert actual is None
+    # The same seeded learner draws must give the old complete percentile interval.
+    y = np.array([0, 0, 1, 1, 0, 1, 1])
+    p = np.array([0, .5, .5, 1, 1, 0, .5])
+    learners = ["a", "a", "b", "b", "c", "d", "d"]
+    _, inverse = np.unique(learners, return_inverse=True)
+    rng = np.random.default_rng(193)
+    prior = []
+    for _ in range(80):
+        weights = np.bincount(rng.integers(0, 4, 4), minlength=4)[inverse]
+        if weights[y == 0].sum() and weights[y == 1].sum():
+            prior.append(roc_auc_score(y, p, sample_weight=weights))
+    actual = cluster_intervals(y, p, learners, 80, 193)["auroc_interval"]
+    assert actual["eligible_draws"] == len(prior)
+    assert actual["lower"] == pytest.approx(np.quantile(prior, .025))
+    assert actual["upper"] == pytest.approx(np.quantile(prior, .975))
+
+
+def test_weighted_auc_native_paired_bootstrap_workload(capsys):
+    from metricon.evaluation.metrics import _weighted_auc_from_plan, _weighted_auc_rank_plan
+    from sklearn.metrics import roc_auc_score
+    import time
+    import statistics
+
+    rng = np.random.default_rng(321)
+    y = rng.integers(0, 2, 12000)
+    scores = rng.integers(0, 4000, 12000) / 3999
+    inverse = rng.integers(0, 160, 12000)
+    draws = [np.bincount(rng.integers(0, 160, 160), minlength=160)[inverse] for _ in range(50)]
+    def old():
+        return [roc_auc_score(y, scores, sample_weight=w) for w in draws]
+    def new():
+        plan = _weighted_auc_rank_plan(y, scores)
+        return [_weighted_auc_from_plan(y, scores, w, plan) for w in draws]
+    times = [[], []]
+    for rep in range(3):
+        values = [None, None]
+        for side in ([0, 1] if rep % 2 == 0 else [1, 0]):
+            start = time.perf_counter()
+            values[side] = (old, new)[side]()
+            times[side].append((time.perf_counter() - start) * 1000)
+        np.testing.assert_allclose(*values, rtol=0, atol=1e-14)
+    with capsys.disabled():
+        print(f"Weighted AUROC 12000 rows, 50 identical draws: "
+              f"{statistics.median(times[0]):.3f} -> {statistics.median(times[1]):.3f} ms (includes plan)")
