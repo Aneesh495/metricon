@@ -47,8 +47,10 @@ def calibration_curve(y: np.ndarray, p: np.ndarray, bins: int = 10) -> dict[str,
     # Endpoint clipping is for logarithmic losses only. Calibration bins
     # and observed-minus-predicted gaps use the original forecast values.
     p = np.asarray(p, dtype=float)
-    if not 2 <= bins <= 100:
-        raise ValueError("Calibration bins must be 2..100")
+    if (isinstance(bins, (bool, np.bool_)) or not isinstance(bins, Integral)
+            or not 2 <= bins <= 100):
+        raise ValueError("Calibration bins must be integer 2..100")
+    bins = int(bins)
     index = np.minimum((p * bins).astype(int), bins - 1)
     rows = []
     error = 0.0
@@ -135,6 +137,12 @@ def _weighted_auc_from_plan(outcomes, scores, row_weights, plan):
     return (2 * wins + ties) / (2 * pairs)
 
 
+def _learner_clusters(learners: list[str], n: int) -> tuple[np.ndarray, np.ndarray]:
+    if len(learners) != n or any(not isinstance(name, str) or not name.strip() for name in learners):
+        raise ValueError("Learner clusters must be aligned, nonempty string identifiers")
+    return np.unique(learners, return_inverse=True)
+
+
 def cluster_intervals(
     y: Any,
     p: Any,
@@ -145,12 +153,10 @@ def cluster_intervals(
 ) -> dict[str, Any]:
     outcomes, predictions = inputs(y, p)
     raw_scores = np.asarray(p, dtype=float)
-    if len(learners) != len(outcomes):
-        raise ValueError("Cluster labels must align with predictions")
     if (isinstance(repetitions, bool) or not isinstance(repetitions, Integral)
             or not 20 <= repetitions <= 5000 or not 0 < confidence < 1):
         raise ValueError("Invalid bootstrap configuration")
-    clusters, inverse = np.unique(learners, return_inverse=True)
+    clusters, inverse = _learner_clusters(learners, len(outcomes))
     if len(clusters) < 2:
         return {
             "available": False,
@@ -216,11 +222,9 @@ def paired_comparison(
         raise ValueError("Invalid bootstrap configuration")
     outcomes, pa = inputs(y, a)
     _, pb = inputs(y, b)
-    if len(learners) != len(outcomes):
-        raise ValueError("Paired rows and clusters do not align")
     loss_a = -(outcomes * np.log(pa) + (1 - outcomes) * np.log1p(-pa))
     loss_b = -(outcomes * np.log(pb) + (1 - outcomes) * np.log1p(-pb))
-    clusters, inverse = np.unique(learners, return_inverse=True)
+    clusters, inverse = _learner_clusters(learners, len(outcomes))
     if len(clusters) < 2:
         return {
             "available": False,
