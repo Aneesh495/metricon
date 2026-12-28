@@ -120,7 +120,7 @@ class RecentHistory:
         lookup = {}
         for unit in units(rows):
             for row in unit:
-                previous = self.history[domain(row)]
+                previous = self.history.get(domain(row), ())
                 prior = self.global_model.probability
                 lookup[row["identity"]] = (sum(previous) + 2 * prior) / (len(previous) + 2)
             if update:
