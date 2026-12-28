@@ -329,3 +329,15 @@ def test_weighted_auc_native_paired_bootstrap_workload(capsys):
     with capsys.disabled():
         print(f"Weighted AUROC 12000 rows, 50 identical draws: "
               f"{statistics.median(times[0]):.3f} -> {statistics.median(times[1]):.3f} ms (includes plan)")
+
+
+def test_calibration_restore_rejects_nonfinite_or_non_numeric_coefficients():
+    valid = PlattCalibrator().parameters()
+    for key in ("slope", "intercept"):
+        for value in (float("nan"), float("inf"), -float("inf"), True, "1.0", None):
+            with pytest.raises(ValueError, match="calibration coefficient"):
+                PlattCalibrator.restore(dict(valid, **{key: value}))
+    with pytest.raises(ValueError, match="diagnostics"):
+        PlattCalibrator.restore(dict(valid, diagnostics=[]))
+    restored = PlattCalibrator.restore(valid)
+    np.testing.assert_allclose(restored.predict([0.2, 0.8]), [0.2, 0.8])
