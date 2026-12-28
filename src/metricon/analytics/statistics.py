@@ -9,7 +9,16 @@ import numpy as np
 from scipy.stats import beta, norm
 
 
+def _binomial_counts(successes, observations) -> tuple[int, int]:
+    for value in (successes, observations):
+        if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
+            raise ValueError("Successes and observations must be integer counts")
+    # Python integers avoid fixed-width NumPy overflow in n**2 and residuals.
+    return int(successes), int(observations)
+
+
 def wilson(successes: int, observations: int, confidence: float = 0.95) -> dict[str, Any]:
+    successes, observations = _binomial_counts(successes, observations)
     if observations < 0 or successes < 0 or successes > observations:
         raise ValueError("Invalid numerator or denominator")
     if not 0 < confidence < 1:
@@ -47,6 +56,7 @@ def beta_summary(
     beta_prior: float = 1,
     confidence: float = 0.95,
 ) -> dict[str, Any]:
+    successes, observations = _binomial_counts(successes, observations)
     if (
         observations < successes
         or successes < 0
