@@ -170,6 +170,8 @@ def test_saved_comparisons_preserve_source_qualified_learner_clusters(catalog, t
     comparison = compare_runs(catalog, artifact, artifact, "global", "global", repetitions=20)
     assert comparison["paired"]["clusters"] == 2
     assert comparison["paired"]["lower"] == comparison["paired"]["upper"] == 0
+    assert comparison["paired"]["weighting_sensitivity"]["equal_cluster_log_loss_delta"] == 0
+    assert not comparison["paired"]["weighting_sensitivity"]["strict_direction_reversal"]
     assert comparison["left"]["intervals"]["clusters"] == 2
 
 
@@ -212,3 +214,48 @@ def test_valid_high_train_fractions_keep_all_three_partitions():
                 for attempt in range(2)
             }
             assert len(partitions) == 1
+
+
+def test_paired_weighting_reversal_and_shared_draw_oracle():
+    # Artificial binary predictions only: two small groups favor B while one
+    # larger group favors A by a smaller per-row amount.
+    groups = ["large"] * 20 + ["small-a", "small-b"]
+    y = [0] * len(groups)
+    a = [.2] * 20 + [.8, .8]
+    b = [.4] * 20 + [.2, .2]
+    result = paired_comparison(y, a, b, groups, repetitions=100, seed=11)
+    sensitivity = result["weighting_sensitivity"]
+    large = np.log(.6 / .8)
+    small = np.log(.8 / .2)
+    assert sensitivity["strict_direction_reversal"] is True
+    assert sensitivity["row_weighted_log_loss_delta"] == pytest.approx((20 * large + 2 * small) / 22)
+    assert sensitivity["equal_cluster_log_loss_delta"] == pytest.approx((large + 2 * small) / 3)
+    assert sensitivity["cluster_rows_min"] == 1
+    assert sensitivity["cluster_rows_max"] == 20
+    direct = []
+    rng = np.random.default_rng(11)
+    size = [20, 1, 1]
+    means = [large, small, small]
+    row_draws = []
+    for _ in range(100):
+        chosen = rng.integers(0, 3, 3)
+        direct.append(sum(means[i] for i in chosen) / 3)
+        row_draws.append(sum(size[i] * means[i] for i in chosen) / sum(size[i] for i in chosen))
+    assert sensitivity["equal_cluster_interval"]["lower"] == pytest.approx(np.quantile(direct, .025))
+    assert sensitivity["equal_cluster_interval"]["upper"] == pytest.approx(np.quantile(direct, .975))
+    assert result["lower"] == pytest.approx(np.quantile(row_draws, .025))
+    assert result["upper"] == pytest.approx(np.quantile(row_draws, .975))
+    # Replicating every row of one cluster changes row weighting, but neither
+    # that cluster's mean nor the equal-cluster paired draws.
+    replicated = paired_comparison([0] * 42, [.2] * 40 + [.8, .8],
+                                   [.4] * 40 + [.2, .2], ["large"] * 40 + groups[-2:],
+                                   repetitions=100, seed=11)["weighting_sensitivity"]
+    assert replicated["equal_cluster_log_loss_delta"] == pytest.approx(sensitivity["equal_cluster_log_loss_delta"])
+    assert replicated["equal_cluster_interval"] == pytest.approx(sensitivity["equal_cluster_interval"])
+    assert replicated["row_weighted_log_loss_delta"] != pytest.approx(sensitivity["row_weighted_log_loss_delta"])
+    swapped = paired_comparison(y, b, a, groups, repetitions=100, seed=11)["weighting_sensitivity"]
+    assert swapped["equal_cluster_log_loss_delta"] == pytest.approx(-sensitivity["equal_cluster_log_loss_delta"])
+    assert swapped["strict_direction_reversal"] is True
+    same = paired_comparison(y, a, a, groups, repetitions=20)["weighting_sensitivity"]
+    assert same["strict_direction_reversal"] is False
+    assert same["equal_cluster_interval"] == {"lower": 0.0, "upper": 0.0}

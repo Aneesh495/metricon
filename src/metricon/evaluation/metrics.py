@@ -206,20 +206,48 @@ def paired_comparison(
     counts = np.bincount(inverse, minlength=len(clusters))
     rng = np.random.default_rng(seed)
     samples = []
+    equal_cluster_samples = []
+    cluster_means = difference / counts
+    pooled_estimate = float(np.mean(loss_a - loss_b))
+    equal_cluster_estimate = float(np.mean(cluster_means))
     for _ in range(repetitions):
         weights = np.bincount(
             rng.integers(0, len(clusters), len(clusters)), minlength=len(clusters)
         )
         samples.append(float(weights @ difference / (weights @ counts)))
+        # Same draw, different estimand: one equally weighted mean per sampled
+        # cluster, rather than allowing long histories to dominate the draw.
+        equal_cluster_samples.append(float(weights @ cluster_means / weights.sum()))
+    # Do not signal a strict reversal when either estimate is merely
+    # floating-point noise around zero.
+    zero_tolerance = float(64 * np.finfo(float).eps * max(1.0, np.max(np.abs(cluster_means))))
+    strict_reversal = (
+        (pooled_estimate < -zero_tolerance and equal_cluster_estimate > zero_tolerance)
+        or (pooled_estimate > zero_tolerance and equal_cluster_estimate < -zero_tolerance)
+    )
     return {
         "available": True,
         "n": len(outcomes),
         "clusters": len(clusters),
-        "log_loss_a_minus_b": float(np.mean(loss_a - loss_b)),
+        "log_loss_a_minus_b": pooled_estimate,
         "lower": float(np.quantile(samples, 0.025)),
         "upper": float(np.quantile(samples, 0.975)),
         "repetitions": repetitions,
         "seed": seed,
         "method": "Paired learner-cluster bootstrap",
+        "weighting_sensitivity": {
+            "row_weighted_log_loss_delta": pooled_estimate,
+            "equal_cluster_log_loss_delta": equal_cluster_estimate,
+            "equal_cluster_interval": {
+                "lower": float(np.quantile(equal_cluster_samples, 0.025)),
+                "upper": float(np.quantile(equal_cluster_samples, 0.975)),
+            },
+            "row_minus_equal_cluster": pooled_estimate - equal_cluster_estimate,
+            "strict_direction_reversal": bool(strict_reversal),
+            "zero_tolerance": zero_tolerance,
+            "cluster_rows_min": int(counts.min()),
+            "cluster_rows_max": int(counts.max()),
+            "scope": "Two paired descriptive estimands on identical rows; neither selects a model.",
+        },
         "interpretation": "Negative differences favor model A; interval overlap with zero is inconclusive.",
     }
