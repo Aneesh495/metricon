@@ -58,8 +58,22 @@ class PlattCalibrator:
     def restore(cls, payload: dict[str, Any]) -> PlattCalibrator:
         if payload["version"] != "calibration/1":
             raise ValueError("Unsupported calibration version")
+        def coefficient(name):
+            value = payload[name]
+            if (isinstance(value, (bool, np.bool_)) or
+                    not isinstance(value, (int, float, np.integer, np.floating))):
+                raise ValueError("Invalid calibration coefficient: " + name)
+            try:
+                result = float(value)
+            except (OverflowError, ValueError) as error:
+                raise ValueError("Invalid calibration coefficient: " + name) from error
+            if not np.isfinite(result):
+                raise ValueError("Invalid calibration coefficient: " + name)
+            return result
         model = cls()
-        model.slope = payload["slope"]
-        model.intercept = payload["intercept"]
-        model.diagnostics = payload["diagnostics"]
+        model.slope = coefficient("slope")
+        model.intercept = coefficient("intercept")
+        if not isinstance(payload["diagnostics"], dict):
+            raise ValueError("Invalid calibration diagnostics")
+        model.diagnostics = dict(payload["diagnostics"])
         return model
