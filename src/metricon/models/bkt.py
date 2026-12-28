@@ -171,7 +171,9 @@ class BKT:
         return [skills[0]] if self.multi_skill == "primary" else list(skills)
 
     def fit(self, rows: list[dict[str, Any]]) -> BKT:
-        self.global_probability = (sum(int(row["correct"]) for row in rows) + 1) / (len(rows) + 2)
+        global_probability = (sum(int(row["correct"]) for row in rows) + 1) / (len(rows) + 2)
+        parameters_by_skill = {}
+        diagnostics = {}
         sequences: dict[str, dict[tuple[str, str, str], list[int]]] = defaultdict(
             lambda: defaultdict(list)
         )
@@ -192,8 +194,8 @@ class BKT:
             values = list(sequences[skill].values())
             n = sum(map(len, values))
             if n < self.minimum_observations or len(values) < 2:
-                self.parameters_by_skill[skill] = BKTParameters()
-                self.diagnostics[skill] = {
+                parameters_by_skill[skill] = BKTParameters()
+                diagnostics[skill] = {
                     "fitted": False,
                     "reason": "Sparse skill; default parameters are explicit",
                     "n": n,
@@ -220,8 +222,8 @@ class BKT:
                 fits.append(fit)
             best = min(fits, key=lambda value: value.fun)
             values_p = best.x.tolist() + ([] if self.forgetting else [0.0])
-            self.parameters_by_skill[skill] = BKTParameters(*values_p)
-            self.diagnostics[skill] = {
+            parameters_by_skill[skill] = BKTParameters(*values_p)
+            diagnostics[skill] = {
                 "fitted": True,
                 "converged": bool(best.success),
                 "message": str(best.message),
@@ -238,6 +240,9 @@ class BKT:
                 ],
                 "start_objectives": [float(value.fun) for value in fits],
             }
+        self.parameters_by_skill = parameters_by_skill
+        self.diagnostics = diagnostics
+        self.global_probability = global_probability
         self.states.clear()
         self.predict(rows, update=True)
         return self

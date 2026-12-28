@@ -174,8 +174,9 @@ class IRT:
             zip(selected_learners, map(float, learner_information + self.regularization))
         )
         item_counts = np.bincount(qi, weights=pair_counts, minlength=q_count)
+        fitted_items = {}
         for index, key in enumerate(selected_items):
-            self.items[key] = {
+            fitted_items[key] = {
                 "difficulty": float(difficulty[index]),
                 "discrimination": float(discrimination[index]),
                 "n": int(item_counts[index]),
@@ -186,6 +187,7 @@ class IRT:
                 "unstable": bool(information[index] < 5 or abs(difficulty[index]) > 5.9),
                 "supported": True,
             }
+        self.items = fitted_items
         self.diagnostics = {
             "converged": bool(result.success),
             "message": str(result.message),
