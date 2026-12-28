@@ -7,6 +7,17 @@ from metricon.analytics.statistics import beta_summary, midrank_percentile, quan
 
 
 class StatisticalInputTests(unittest.TestCase):
+    def test_binomial_counts_require_actual_integers_and_preserve_wide_numpy_counts(self):
+        for fn in (wilson, beta_summary):
+            for hits, total in ((0.5, 2), (1, 2.5), (True, 2), (1, False), (np.bool_(True), 2)):
+                with self.subTest(function=fn.__name__, hits=hits, total=total), self.assertRaises(ValueError):
+                    fn(hits, total)
+            n = 10_000_000_000
+            self.assertEqual(fn(np.int64(n//2), np.int64(n)), fn(n//2, n))
+            report = fn(np.int64(1), np.int64(2))
+            self.assertIs(type(report["n"]), int)
+            self.assertIs(type(report["successes"]), int)
+
     def test_wilson_extreme_confidence_does_not_round_quantile_to_one(self):
         confidence = math.nextafter(1.0, 0.0)
         for hits, count in [(0, 1), (1, 1), (23, 100)]:
