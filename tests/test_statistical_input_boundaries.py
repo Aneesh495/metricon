@@ -89,3 +89,21 @@ class StatisticalInputTests(unittest.TestCase):
                     self.assertEqual(result[key], float(exact), (a, b, key))
         self.assertEqual(quantile_summary([1e16, 1.0, -1e16])["mean"], 1.0 / 3.0)
         self.assertEqual(quantile_summary([-1e16, -1.0, 1e16])["mean"], -1.0 / 3.0)
+
+    def test_evaluation_rejects_nontext_or_missing_learner_clusters(self):
+        from metricon.evaluation.metrics import cluster_intervals, paired_comparison
+        y = [0, 1]
+        a = [0.25, 0.75]
+        b = [0.5, 0.5]
+        for learners in ([1, "1"], ["", "b"], [" ", "b"], [["a"], ["b"]]):
+            for fn, args in ((cluster_intervals, (y,a,learners)), (paired_comparison,(y,a,b,learners))):
+                with self.subTest(learners=learners, function=fn.__name__), self.assertRaises(ValueError):
+                    fn(*args, repetitions=20)
+        self.assertTrue(cluster_intervals(y, a, ["a", "b"], repetitions=20)["available"])
+
+    def test_calibration_requires_an_integral_bin_count(self):
+        from metricon.evaluation.metrics import calibration_curve
+        for bins in (2.5, 3.0, True, np.bool_(True), float("nan")):
+            with self.subTest(bins=bins), self.assertRaises(ValueError):
+                calibration_curve(np.array([0, 1]), np.array([0.1, 0.9]), bins)
+        self.assertEqual(calibration_curve(np.array([0, 1]), np.array([0.1, 0.9]), np.int64(3))["bin_count"], 3)
