@@ -107,3 +107,30 @@ class StatisticalInputTests(unittest.TestCase):
             with self.subTest(bins=bins), self.assertRaises(ValueError):
                 calibration_curve(np.array([0, 1]), np.array([0.1, 0.9]), bins)
         self.assertEqual(calibration_curve(np.array([0, 1]), np.array([0.1, 0.9]), np.int64(3))["bin_count"], 3)
+
+
+    def test_calibration_assigns_adjacent_float_values_by_reported_bin_edges(self):
+        from metricon.evaluation.metrics import calibration_curve
+
+        # Independent scalar comparison to the exact reported Python-float
+        # boundaries, including their immediately adjacent representations.
+        for bins in range(2, 101):
+            edges = [k / bins for k in range(bins + 1)]
+            p = [0., 1.]
+            for edge in edges[1:-1]:
+                p.extend([math.nextafter(edge, 0.), edge, math.nextafter(edge, 1.)])
+            y = [i % 2 for i in range(len(p))]
+            report = calibration_curve(np.array(y), np.array(p), bins)
+            for k, row in enumerate(report["bins"]):
+                indices = [i for i, value in enumerate(p)
+                           if edges[k] <= value
+                           and (value < edges[k+1] or (k == bins-1 and value == 1.))]
+                self.assertEqual(row["n"], len(indices), (bins, k))
+                self.assertAlmostEqual(row["prediction"], math.fsum(p[i] for i in indices) / len(indices))
+            discrepancy = sum(
+                abs(math.fsum(p[i] - y[i] for i in range(len(p))
+                              if edges[k] <= p[i] and
+                              (p[i] < edges[k+1] or (k == bins-1 and p[i] == 1.))))
+                for k in range(bins)
+            ) / len(p)
+            self.assertAlmostEqual(report["ece"], discrepancy, places=14)
