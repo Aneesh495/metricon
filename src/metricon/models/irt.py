@@ -21,6 +21,14 @@ class IRTEligibilityError(ValueError):
     pass
 
 
+def _binomial_score(logits, successes, counts):
+    """Exact grouped Bernoulli loss and score without subtractive tail cancellation."""
+    failures = counts - successes
+    loss = successes * np.logaddexp(0, -logits) + failures * np.logaddexp(0, logits)
+    residual = failures * expit(logits) - successes * expit(-logits)
+    return float(np.sum(loss)), residual
+
+
 class IRT:
     def __init__(
         self,
@@ -101,6 +109,14 @@ class IRT:
             np.zeros(q_count) if self.parameter_count == 2 else [],
         ]
 
+        # Static IRT uses the same logit for every response at a learner/item pair.
+        # Collapse only the fit representation, not eligibility or temporal updates.
+        pairs, inverse, pair_counts = np.unique(
+            np.column_stack((li, qi)), axis=0, return_inverse=True, return_counts=True
+        )
+        successes = np.bincount(inverse.reshape(-1), weights=y, minlength=len(pairs))
+        li, qi = pairs[:, 0], pairs[:, 1]
+
         def objective(values: np.ndarray) -> tuple[float, np.ndarray]:
             raw = values[:l_count]
             center = raw - raw.mean()
@@ -112,8 +128,7 @@ class IRT:
             )
             discrimination = np.exp(log_discrimination)
             logits = discrimination[qi] * (theta[li] - difficulty[qi])
-            loss = float(np.sum(np.logaddexp(0, logits) - y * logits))
-            residual = expit(logits) - y
+            loss, residual = _binomial_score(logits, successes, pair_counts)
             g_theta = np.bincount(li, weights=residual * discrimination[qi], minlength=l_count)
             g_difficulty = np.bincount(
                 qi, weights=-residual * discrimination[qi], minlength=q_count
@@ -150,17 +165,15 @@ class IRT:
             np.exp(result.x[l_count + q_count :]) if self.parameter_count == 2 else np.ones(q_count)
         )
         self.abilities = dict(zip(selected_learners, map(float, theta)))
-        p = expit(discrimination[qi] * (theta[li] - difficulty[qi]))
-        information = np.bincount(
-            qi, weights=discrimination[qi] ** 2 * p * (1 - p), minlength=q_count
-        )
-        learner_information = np.bincount(
-            li, weights=discrimination[qi] ** 2 * p * (1 - p), minlength=l_count
-        )
+        logits = discrimination[qi] * (theta[li] - difficulty[qi])
+        # Preserve the information of every observed response, not just each pair.
+        pair_information = pair_counts * discrimination[qi] ** 2 * expit(logits) * expit(-logits)
+        information = np.bincount(qi, weights=pair_information, minlength=q_count)
+        learner_information = np.bincount(li, weights=pair_information, minlength=l_count)
         self.ability_precision = dict(
             zip(selected_learners, map(float, learner_information + self.regularization))
         )
-        item_counts = np.bincount(qi, minlength=q_count)
+        item_counts = np.bincount(qi, weights=pair_counts, minlength=q_count)
         for index, key in enumerate(selected_items):
             self.items[key] = {
                 "difficulty": float(difficulty[index]),
@@ -179,6 +192,8 @@ class IRT:
             "iterations": int(result.nit),
             "objective": float(result.fun),
             "eligible_rows": len(eligible),
+            "unique_learner_item_pairs": len(pairs),
+            "fit_representation": "Binomial sufficient statistics per retained learner/item pair",
             "excluded_rows": original_rows - len(eligible),
             "cohort_eligibility": eligibility,
             "learners": l_count,

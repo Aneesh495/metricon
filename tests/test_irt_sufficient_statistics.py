@@ -81,3 +81,23 @@ def test_irt_static_fit_compresses_repeated_pairs_without_losing_information(row
     print(f"IRT-{parameters}PL expanded_rows={len(expanded)} unique_pairs={pair_count} "
           f"largest_sigmoid_vector={max(sizes)}")
     assert max(sizes) == pair_count, "static optimizer should evaluate each unique pair once"
+
+
+def test_grouped_bernoulli_extreme_tails_keep_loss_and_gradient():
+    from metricon.models.irt import _binomial_score
+
+    logits = np.array([100., -100., 40., -40., 0., 1.25])
+    counts = np.array([64, 17, 2, 3, 11, 5])
+    successes = np.array([64, 0, 2, 0, 3, 4])
+    for z, count, success in zip(logits, counts, successes):
+        loss, score = _binomial_score(np.array([z]), np.array([success]), np.array([count]))
+        literal = []
+        gradients = []
+        for index in range(count):
+            y = index < success
+            signed = -z if y else z
+            literal.append(max(signed, 0.) + math.log1p(math.exp(-abs(signed))))
+            gradients.append(-expit(-z) if y else expit(z))
+        assert loss == pytest.approx(math.fsum(literal), rel=1e-14, abs=0)
+        assert score[0] == pytest.approx(math.fsum(gradients), rel=1e-14, abs=0)
+    assert _binomial_score(np.array([100.]), np.array([64]), np.array([64]))[0] > 0
