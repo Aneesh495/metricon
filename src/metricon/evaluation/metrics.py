@@ -56,13 +56,29 @@ def calibration_curve(y: np.ndarray, p: np.ndarray, bins: int = 10) -> dict[str,
     # Internal left edges are inclusive; the last bucket also contains one.
     edges = np.asarray([k / bins for k in range(1, bins)], dtype=float)
     index = np.searchsorted(edges, p, side="right")
+    # For fine calibration curves, group once rather than allocate and scan
+    # a full-length mask per bucket. A stable integer sort retains original
+    # within-bucket order, so NumPy's means and all published values agree
+    # exactly with the direct masks. Keep the small/default path allocation-light.
+    groups = None
+    if bins >= 32 and len(y) >= 4096:
+        order = np.argsort(index, kind="stable")
+        counts = np.bincount(index, minlength=bins)
+        stops = np.cumsum(counts)
+        groups = y[order], p[order], stops - counts, stops
     rows = []
     error = 0.0
     for bucket in range(bins):
-        mask = index == bucket
-        n = int(mask.sum())
-        successes = int(y[mask].sum())
-        mean_prediction = float(p[mask].mean()) if n else None
+        if groups is None:
+            mask = index == bucket
+            observed_values, forecast_values = y[mask], p[mask]
+        else:
+            ordered_y, ordered_p, starts, stops = groups
+            observed_values = ordered_y[starts[bucket]:stops[bucket]]
+            forecast_values = ordered_p[starts[bucket]:stops[bucket]]
+        n = len(observed_values)
+        successes = int(observed_values.sum())
+        mean_prediction = float(forecast_values.mean()) if n else None
         mean_observed = successes / n if n else None
         if n:
             error += n * abs(mean_prediction - mean_observed)
