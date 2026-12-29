@@ -242,21 +242,29 @@ def paired_comparison(
         raise ValueError("Invalid bootstrap configuration")
     outcomes, pa = inputs(y, a)
     _, pb = inputs(y, b)
-    loss_a = -(outcomes * np.log(pa) + (1 - outcomes) * np.log1p(-pa))
-    loss_b = -(outcomes * np.log(pb) + (1 - outcomes) * np.log1p(-pb))
+    # Compute the paired log ratio directly: two rounded logarithms can
+    # coincide even when the represented predictions differ. Order the
+    # positive denominator first, making the signed result antisymmetric
+    # under swapping models and avoiding log1p arguments close to -1.
+    delta = pb - pa
+    magnitude = np.abs(delta)
+    direction = np.sign(delta)
+    ratio_positive = np.log1p(magnitude / np.minimum(pa, pb))
+    ratio_negative = np.log1p(magnitude / (1 - np.maximum(pa, pb)))
+    paired_delta = np.where(outcomes == 1, direction * ratio_positive, -direction * ratio_negative)
     clusters, inverse = _learner_clusters(learners, len(outcomes))
     if len(clusters) < 2:
         return {
             "available": False,
             "reason": "Paired resampling needs at least two learner clusters",
         }
-    difference = np.bincount(inverse, weights=loss_a - loss_b, minlength=len(clusters))
+    difference = np.bincount(inverse, weights=paired_delta, minlength=len(clusters))
     counts = np.bincount(inverse, minlength=len(clusters))
     rng = np.random.default_rng(seed)
     samples = []
     equal_cluster_samples = []
     cluster_means = difference / counts
-    pooled_estimate = float(np.mean(loss_a - loss_b))
+    pooled_estimate = float(np.mean(paired_delta))
     equal_cluster_estimate = float(np.mean(cluster_means))
     for _ in range(repetitions):
         weights = np.bincount(
