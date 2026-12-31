@@ -134,3 +134,31 @@ class StatisticalInputTests(unittest.TestCase):
                 for k in range(bins)
             ) / len(p)
             self.assertAlmostEqual(report["ece"], discrepancy, places=14)
+
+    def test_wilson_wide_integer_denominators_against_decimal_reference(self):
+        from decimal import Decimal, localcontext
+        from scipy.stats import norm
+        z = Decimal.from_float(float(norm.isf((1 - 0.95) / 2)))
+        for hits, n in ((0, 10**200), (1, 10**200), (10**200//2, 10**200),
+                        (10**200, 10**200), (10**30, 10**330), (0, 10**324)):
+            with self.subTest(hits=hits, observations=n), localcontext() as ctx:
+                ctx.prec = 100
+                count = Decimal(n)
+                p = Decimal(hits) / count
+                ratio = z*z/count
+                center = (p + ratio/2)/(1+ratio)
+                half = (ratio*(p*(1-p)+ratio/4)).sqrt()/(1+ratio)
+                if hits == 0:
+                    expected = (0.0, float(ratio/(1+ratio)))
+                elif hits == n:
+                    expected = (float(1/(1+ratio)), 1.0)
+                else:
+                    expected = (float(max(Decimal(0), center-half)),
+                                float(min(Decimal(1), center+half)))
+                actual = wilson(hits, n)
+                for key,wanted in zip(("lower","upper"), expected):
+                    self.assertTrue(math.isfinite(actual[key]))
+                    self.assertTrue(math.isclose(actual[key], wanted, rel_tol=2e-14,
+                                                 abs_tol=math.ulp(wanted)), (key, actual, wanted))
+                self.assertLessEqual(actual["lower"], actual["estimate"])
+                self.assertGreaterEqual(actual["upper"], actual["estimate"])
