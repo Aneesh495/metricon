@@ -35,13 +35,34 @@ def wilson(successes: int, observations: int, confidence: float = 0.95) -> dict[
         }
     z = float(norm.isf((1 - confidence) / 2))
     p = successes / observations
-    denominator = 1 + z * z / observations
-    center = (p + z * z / (2 * observations)) / denominator
-    half = z * math.sqrt(p * (1 - p) / observations + z * z / (4 * observations**2)) / denominator
+    if observations.bit_length() <= 500:
+        # Keep the ordinary-count arithmetic and its established rounding.
+        denominator = 1 + z * z / observations
+        center = (p + z * z / (2 * observations)) / denominator
+        half = z * math.sqrt(p * (1 - p) / observations + z * z / (4 * observations**2)) / denominator
+        lower, upper = max(0.0, center - half), min(1.0, center + half)
+    else:
+        # Normalize n by an even power of two before taking its square root.
+        # This preserves representable sqrt(1/n) even when 1/n underflows.
+        shift = ((observations.bit_length() - 1) // 2) * 2
+        normalized = observations / (1 << shift)
+        root_scale = math.ldexp(1.0 / math.sqrt(normalized), -shift // 2)
+        ratio = float(Fraction.from_float(z * z) / observations)
+        denominator = 1 + ratio
+        if successes == 0:
+            lower, upper = 0.0, ratio / denominator
+        elif successes == observations:
+            lower, upper = 1.0 / denominator, 1.0
+        else:
+            q = (observations - successes) / observations
+            scaled_z = z * root_scale
+            center = (p + ratio / 2) / denominator
+            half = scaled_z * math.hypot(math.sqrt(p) * math.sqrt(q), scaled_z / 2) / denominator
+            lower, upper = max(0.0, center - half), min(1.0, center + half)
     return {
         "estimate": p,
-        "lower": max(0.0, center - half),
-        "upper": min(1.0, center + half),
+        "lower": lower,
+        "upper": upper,
         "n": observations,
         "successes": successes,
         "method": "Wilson",
