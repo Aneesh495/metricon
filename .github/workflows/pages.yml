@@ -30,7 +30,7 @@ jobs:
           mkdir _site
           cp -R web/dist/. _site/
           test -s _site/index.html
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
   deploy:
